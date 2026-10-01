@@ -63,13 +63,18 @@ ShellRoot {
         }
     }
     
+    // Maps a day to the calendar colour of its earliest visible event, so the
+    // month grid can dot each day in that calendar's own colour. Days without a
+    // visible event are absent from the map.
     property var activeEventDays: {
         let active = {};
         for (let i = 0; i < allEvents.length; i++) {
             let e = allEvents[i];
             if (e.calendar_id && !selectedCalendarIds[e.calendar_id]) continue;
             if (e.account_id && localAccountStates[e.account_id] !== true) continue;
-            active[new Date(e.start).toDateString()] = true;
+            let dayStr = new Date(e.start).toDateString();
+            if (active[dayStr] === undefined)
+                active[dayStr] = EventColors.resolve(e.calendar_color, Theme.primary);
         }
         return active;
     }

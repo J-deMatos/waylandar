@@ -3,6 +3,44 @@ import datetime
 import caldav
 import icalendar
 import recurring_ical_events
+from caldav.elements import ical as caldav_ical
+
+# PROPFIND name for the de-facto standard calendar colour property, as served by
+# Nextcloud, iCloud, Radicale and friends: "{http://apple.com/ns/ical/}calendar-color".
+CALENDAR_COLOR_TAG = caldav_ical.CalendarColor.tag
+
+
+def normalize_calendar_color(value):
+    """Normalize a CalDAV calendar-color value to "#RRGGBB".
+
+    Servers send a variety of shapes: "#RRGGBBAA" (Nextcloud appends an alpha
+    channel), bare "RRGGBB" without the leading hash, or the "#RGB" shorthand.
+    Returns None when the value is missing or not a usable hex colour, so the
+    caller can keep its fallback.
+    """
+    if value is None:
+        return None
+
+    color = str(value).strip()
+    if not color:
+        return None
+    if not color.startswith("#"):
+        color = "#" + color
+
+    if len(color) == 9:  # #RRGGBBAA -> drop the alpha channel
+        color = color[:7]
+    elif len(color) == 5:  # #RGBA -> drop the alpha nibble
+        color = color[:4]
+    if len(color) == 4:  # #RGB -> #RRGGBB
+        color = "#" + "".join(c * 2 for c in color[1:])
+
+    if len(color) != 7:
+        return None
+    try:
+        int(color[1:], 16)
+    except ValueError:
+        return None
+    return color
 
 
 def setup(
@@ -88,11 +126,12 @@ def fetch(account_id, account_name, url, username, password, year=None, month=No
 
         cal_color = fallback_colors[i % len(fallback_colors)]
         try:
-            props = cal.get_properties(["{http://apple.com/ns/ical/}calendar-color"])
-            if props and "{http://apple.com/ns/ical/}calendar-color" in props:
-                cal_color = props["{http://apple.com/ns/ical/}calendar-color"]
-                if cal_color and len(cal_color) == 9 and cal_color.startswith("#"):
-                    cal_color = cal_color[:7]
+            # get_properties() needs BaseElement instances; a raw tag string raises
+            # AttributeError inside the library and would silently lose the colour.
+            props = cal.get_properties([caldav_ical.CalendarColor()])
+            server_color = normalize_calendar_color(props.get(CALENDAR_COLOR_TAG)) if props else None
+            if server_color:
+                cal_color = server_color
         except Exception:
             pass
 

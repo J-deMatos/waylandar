@@ -41,7 +41,7 @@ Rectangle {
             anchors.leftMargin: 16
             anchors.verticalCenter: parent.verticalCenter
             radius: 2
-            color: eventData && eventData.calendar_color ? eventData.calendar_color : Theme.tertiary 
+            color: EventColors.resolve(eventData ? eventData.calendar_color : null, Theme.tertiary)
         }
 
         // Text details container

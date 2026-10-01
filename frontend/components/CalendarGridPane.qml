@@ -119,10 +119,10 @@ Item {
                 
                 Rectangle {
                     width: 8; height: 8; radius: 4
-                    color: Theme.primary
+                    color: EventColors.resolve(root.activeEventDays[modelData.dateStr], Theme.primary)
                     anchors.bottom: parent.bottom; anchors.bottomMargin: 10
                     anchors.horizontalCenter: parent.horizontalCenter
-                    visible: root.activeEventDays[modelData.dateStr] === true
+                    visible: root.activeEventDays[modelData.dateStr] !== undefined
                 }
                 
                 MouseArea {

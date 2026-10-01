@@ -313,8 +313,8 @@ Item {
                                 width: 14; height: 14; radius: 3
                                 anchors.left: parent.left
                                 anchors.verticalCenter: parent.verticalCenter
-                                color: root.selectedCalendarIds[modelData.id] ? modelData.color : "transparent"
-                                border.color: modelData.color
+                                color: root.selectedCalendarIds[modelData.id] ? EventColors.resolve(modelData.color, Theme.primary) : "transparent"
+                                border.color: EventColors.resolve(modelData.color, Theme.primary)
                                 border.width: 1.5
                                 
                                 Text {

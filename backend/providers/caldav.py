@@ -1,4 +1,5 @@
 import datetime
+import uuid
 
 import caldav
 import icalendar
@@ -281,3 +282,81 @@ def parse_caldav_events(
         )
 
     return output
+
+
+def create_event(
+    url,
+    username,
+    password,
+    calendar_url,
+    title,
+    start,
+    end,
+    description="",
+    reminder_minutes=None,
+):
+    """Create a single VEVENT on one CalDAV calendar.
+
+    start and end are ISO-8601 strings; a value without an offset is read as
+    local wall-clock time. Returns {"ok": True} or {"ok": False, "error": ...}
+    so the caller can report the failure verbatim.
+    """
+    if not title or not title.strip():
+        return {"ok": False, "error": "The event needs a title."}
+    if not calendar_url:
+        return {"ok": False, "error": "No calendar was selected."}
+
+    try:
+        start_dt = datetime.datetime.fromisoformat(start)
+        end_dt = datetime.datetime.fromisoformat(end)
+    except (TypeError, ValueError):
+        return {"ok": False, "error": f"Could not read the date or time ({start} - {end})."}
+
+    if end_dt <= start_dt:
+        return {"ok": False, "error": "The event ends before it starts."}
+
+    # A naive value is the local wall-clock time the user typed: attach the
+    # system offset, then store UTC. Writing the local zone instead would emit
+    # TZID=<abbreviation> with no VTIMEZONE component, which other clients
+    # cannot resolve; a UTC timestamp is unambiguous and renders correctly
+    # everywhere.
+    if start_dt.tzinfo is None:
+        start_dt = start_dt.astimezone()
+    if end_dt.tzinfo is None:
+        end_dt = end_dt.astimezone()
+    start_dt = start_dt.astimezone(datetime.timezone.utc)
+    end_dt = end_dt.astimezone(datetime.timezone.utc)
+
+    event = icalendar.Event()
+    event.add("uid", str(uuid.uuid4()))
+    event.add("dtstamp", datetime.datetime.now(datetime.timezone.utc))
+    event.add("summary", title.strip())
+    event.add("dtstart", start_dt)
+    event.add("dtend", end_dt)
+    if description and description.strip():
+        event.add("description", description.strip())
+
+    if reminder_minutes is not None and reminder_minutes >= 0:
+        alarm = icalendar.Alarm()
+        alarm.add("action", "DISPLAY")
+        alarm.add("description", title.strip())
+        alarm.add("trigger", datetime.timedelta(minutes=-reminder_minutes))
+        event.add_component(alarm)
+
+    container = icalendar.Calendar()
+    container.add("prodid", "-//Waylandar//CalDAV//EN")
+    container.add("version", "2.0")
+    container.add_component(event)
+
+    try:
+        client = caldav.DAVClient(url=url, username=username, password=password, timeout=15)
+        calendar = client.principal().calendar(cal_url=calendar_url)
+        calendar.add_event(container.to_ical().decode("utf-8"))
+    except Exception as e:
+        from core.errors import is_network_error
+
+        if is_network_error(e):
+            return {"ok": False, "error": f"Could not reach the server: {e!s}"}
+        return {"ok": False, "error": f"The server rejected the event: {e!s}"}
+
+    return {"ok": True}

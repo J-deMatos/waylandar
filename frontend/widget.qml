@@ -82,6 +82,20 @@ ShellRoot {
     property string authError: ""
     property var selectedCalendarIds: ({})
     property var enabledAccountIds: ({})
+
+    // Adding events is Nextcloud-only, so the dialog is offered the calendars
+    // belonging to enabled Nextcloud accounts and nothing else.
+    property var nextcloudAccountIds: ({})
+    property var nextcloudCalendars: {
+        let out = [];
+        for (let i = 0; i < allRawCalendars.length; i++) {
+            let cal = allRawCalendars[i];
+            if (cal.account_id && nextcloudAccountIds[cal.account_id]) {
+                out.push(cal);
+            }
+        }
+        return out;
+    }
     property int syncInterval: 60
     property int minutesUntilSync: 60
 
@@ -176,6 +190,15 @@ ShellRoot {
                         }
                     }
                     enabledAccountIds = enabled;
+
+                    let ncIds = {};
+                    let ncAccounts = (providers.nextcloud || {}).accounts || [];
+                    for (let i = 0; i < ncAccounts.length; i++) {
+                        if (ncAccounts[i].enabled !== false) {
+                            ncIds[ncAccounts[i].id] = true;
+                        }
+                    }
+                    nextcloudAccountIds = ncIds;
                 } catch(e) {}
             }
             if (!pythonScript.running) {
@@ -262,6 +285,78 @@ ShellRoot {
                 } catch(e) {
                     console.log("Failed to parse JSON.");
                 }
+            }
+        }
+    }
+
+    Process {
+        id: dashboardProcess
+        command: ["sh", "-c", "if [ -f frontend/dashboard.qml ]; then exec quickshell -p frontend/dashboard.qml; elif command -v waylandar-dashboard >/dev/null 2>&1; then exec waylandar-dashboard; else exec quickshell -p \"$HOME/.config/waylandar/frontend/dashboard.qml\"; fi"]
+    }
+
+    Process {
+        id: createEventProcess
+
+        // The payload is passed as positional arguments rather than
+        // interpolated into the shell string, so a title containing quotes or
+        // an apostrophe cannot break the command.
+        function createEvent(accountId, calendarUrl, title, startIso, endIso, description, reminderMinutes) {
+            command = [
+                "sh", "-c",
+                "if [ -f backend/sync.py ]; then cd backend && exec uv run python sync.py create-event \"$@\"; elif command -v waylandar >/dev/null 2>&1; then exec waylandar create-event \"$@\"; else echo '{\"ok\": false, \"error\": \"Backend not found.\"}'; fi",
+                "waylandar",
+                accountId, calendarUrl, title, startIso, endIso,
+                description, reminderMinutes >= 0 ? String(reminderMinutes) : ""
+            ];
+            running = true;
+        }
+
+        stdout: StdioCollector { id: createEventOut; waitForEnd: true }
+        stderr: StdioCollector { id: createEventErr; waitForEnd: true }
+
+        onExited: {
+            addEventDialog.busy = false;
+
+            let saved = false;
+            try {
+                let res = JSON.parse(createEventOut.text);
+                saved = res.ok === true;
+                if (!saved) {
+                    addEventDialog.errorMessage = res.error || "The event could not be saved.";
+                }
+            } catch (e) {
+                let detail = createEventErr.text.trim();
+                addEventDialog.errorMessage = detail !== "" ? detail : "The backend did not report back. Check it runs with: waylandar --background";
+            }
+
+            if (saved) {
+                addEventDialog.visible = false;
+                // Pull the new event in straight away rather than waiting for
+                // the next scheduled sync.
+                if (!pythonScript.running) {
+                    shellRoot.minutesUntilSync = shellRoot.syncInterval;
+                    countdownTimer.restart();
+                    pythonScript.running = true;
+                }
+            }
+        }
+    }
+
+    Components.AddEventDialog {
+        id: addEventDialog
+        calendars: shellRoot.nextcloudCalendars
+
+        onSubmitted: (accountId, calendarUrl, title, startIso, endIso, description, reminderMinutes) => {
+            if (createEventProcess.running)
+                return;
+            addEventDialog.busy = true;
+            addEventDialog.errorMessage = "";
+            createEventProcess.createEvent(accountId, calendarUrl, title, startIso, endIso, description, reminderMinutes);
+        }
+
+        onDismissed: {
+            if (!createEventProcess.running) {
+                addEventDialog.visible = false;
             }
         }
     }
@@ -371,6 +466,18 @@ ShellRoot {
                                 shellRoot.minutesUntilSync = shellRoot.syncInterval;
                                 countdownTimer.restart();
                                 pythonScript.running = true; 
+                            }
+                        }
+
+                        onAddRequested: {
+                            addEventDialog.busy = false;
+                            addEventDialog.visible = true;
+                            addEventDialog.resetFields();
+                        }
+
+                        onDashboardRequested: {
+                            if (!dashboardProcess.running) {
+                                dashboardProcess.running = true;
                             }
                         }
                     }

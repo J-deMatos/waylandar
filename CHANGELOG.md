@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- Widget header buttons: **Month** opens the floating dashboard (month grid, calendar sidebar and agenda), and **+** opens a New Event form.
+- Adding events to Nextcloud. The form takes a calendar, title, date, start/end time, an optional reminder and description, and writes the event over CalDAV via a new `waylandar create-event` subcommand. Times are stored as UTC so other clients read them correctly, and the widget resyncs as soon as the event is saved. Only Nextcloud is writable; the other providers stay read-only and their calendars are not offered in the form.
+
 ### Fixed
 - Arch installs no longer require `quickshell-git`. The package depends on `quickshell`, which `extra/quickshell` and AUR `quickshell-git` both satisfy, so a niri shell that already has Quickshell does not have to be replaced.
 - CalDAV calendar colors (Nextcloud, iCloud, Radicale) are now preserved instead of being replaced by the generic fallback palette. The `calendar-color` PROPFIND was passed as a raw tag string, which raises inside `caldav.get_properties()` and was swallowed by the surrounding `except`, so every calendar silently fell back. Values are now normalized to `#RRGGBB`, dropping the alpha channel Nextcloud appends (`#RRGGBBAA`), and the fallback palette is used only when the property is absent or not a valid hex color.

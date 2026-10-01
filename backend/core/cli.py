@@ -279,6 +279,74 @@ def handle_toggle_account_cli(args):
     sys.exit(0)
 
 
+def handle_create_event_cli(args):
+    """Create an event on a Nextcloud calendar.
+
+    Usage: waylandar create-event <account_id> <calendar_url> <title>
+                                  <start_iso> <end_iso> [description] [reminder_minutes]
+
+    Prints a single JSON object on stdout so the widget can report the result
+    without parsing prose. Only Nextcloud accounts are handled; the other
+    providers have no write path yet.
+    """
+    import json
+
+    if len(args) < 7:
+        print(
+            json.dumps({"ok": False, "error": "Missing arguments for create-event."}),
+        )
+        sys.exit(1)
+
+    account_id = args[2]
+    calendar_url = args[3]
+    title = args[4]
+    start = args[5]
+    end = args[6]
+    description = args[7] if len(args) > 7 else ""
+
+    reminder_minutes = None
+    if len(args) > 8 and args[8].strip() != "":
+        try:
+            parsed = int(args[8])
+            if parsed >= 0:
+                reminder_minutes = parsed
+        except ValueError:
+            pass
+
+    config = load_config()
+    accounts = config.get("providers", {}).get("nextcloud", {}).get("accounts", [])
+    account = next((a for a in accounts if a.get("id") == account_id), None)
+
+    if not account:
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "error": "That calendar does not belong to a configured Nextcloud account. "
+                    "Adding events is only supported for Nextcloud.",
+                }
+            )
+        )
+        sys.exit(1)
+
+    from providers import caldav as caldav_provider
+
+    result = caldav_provider.create_event(
+        account.get("url"),
+        account.get("username"),
+        account.get("password"),
+        calendar_url,
+        title,
+        start,
+        end,
+        description=description,
+        reminder_minutes=reminder_minutes,
+    )
+
+    print(json.dumps(result))
+    sys.exit(0 if result.get("ok") else 1)
+
+
 def setup_google(config, force_reauth=False):
     from providers import google
 

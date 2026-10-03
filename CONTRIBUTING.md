@@ -45,6 +45,11 @@ can explain why it works.
   is far more useful than "works for me".
 - Add a `## [Unreleased]` entry to [CHANGELOG.md](CHANGELOG.md) under Added /
   Changed / Fixed.
+- Run the tests with `cd backend && uv run pytest` (providers and CLI, in
+  `backend/tests/`) and `cd backend && uv run pytest ../tests` (configuration).
+  They need no server: provider tests drive the real client libraries against
+  small in-memory fakes, so add one next to your change when it touches a
+  provider.
 - Match the surrounding style. There is no linter to argue with.
 - Use [Conventional Commits](https://www.conventionalcommits.org/) for commit
   messages, see below.

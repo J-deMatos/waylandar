@@ -10,6 +10,40 @@ from caldav.elements import ical as caldav_ical
 # Nextcloud, iCloud, Radicale and friends: "{http://apple.com/ns/ical/}calendar-color".
 CALENDAR_COLOR_TAG = caldav_ical.CalendarColor.tag
 
+# Nextcloud only lists WebCal subscriptions (read-only calendars added from an
+# external ICS/WebCal URL) in its CalDAV interface when the client opts in with
+# this header; the server then serves them from its own cache like any other
+# calendar. Nextcloud advertises the extension as the "nc-calendar-webcal-cache"
+# DAV capability. Waylandar does no OPTIONS capability detection, so the header
+# is sent on every request to a Nextcloud server. Other servers ignore it.
+NEXTCLOUD_WEBCAL_HEADER = "X-NC-CalDAV-Webcal-Caching"
+NEXTCLOUD_WEBCAL_CAPABILITY = "nc-calendar-webcal-cache"
+
+
+def is_nextcloud_url(url):
+    """True for a Nextcloud DAV endpoint, recognised by its "/remote.php" path."""
+    return "/remote.php" in str(url or "").lower()
+
+
+def make_client(url, username, password, timeout=10, nextcloud=None):
+    """Build the DAVClient every CalDAV call in this module goes through.
+
+    Headers given to DAVClient are merged into every request it makes, so the
+    Nextcloud WebCal header set here covers principal and calendar discovery
+    as well as the later REPORT/GET requests to the discovered calendars.
+    ``nextcloud`` forces the decision; by default it is inferred from the URL.
+    """
+    if nextcloud is None:
+        nextcloud = is_nextcloud_url(url)
+    headers = {NEXTCLOUD_WEBCAL_HEADER: "On"} if nextcloud else None
+    return caldav.DAVClient(
+        url=url,
+        username=username,
+        password=password,
+        timeout=timeout,
+        headers=headers,
+    )
+
 
 def normalize_calendar_color(value):
     """Normalize a CalDAV calendar-color value to "#RRGGBB".
@@ -53,7 +87,13 @@ def setup(
 ):
     if url and username and password:
         try:
-            client = caldav.DAVClient(url=url, username=username, password=password, timeout=10)
+            client = make_client(
+                url,
+                username,
+                password,
+                timeout=10,
+                nextcloud=True if provider_key == "nextcloud" else None,
+            )
             principal = client.principal()
             principal.calendars()
             return True
@@ -64,7 +104,7 @@ def setup(
 
 def fetch(account_id, account_name, url, username, password, year=None, month=None):
     try:
-        client = caldav.DAVClient(url=url, username=username, password=password, timeout=10)
+        client = make_client(url, username, password, timeout=10)
         principal = client.principal()
     except Exception as e:
         from core.errors import is_network_error
@@ -349,7 +389,7 @@ def create_event(
     container.add_component(event)
 
     try:
-        client = caldav.DAVClient(url=url, username=username, password=password, timeout=15)
+        client = make_client(url, username, password, timeout=15)
         calendar = client.principal().calendar(cal_url=calendar_url)
         calendar.add_event(container.to_ical().decode("utf-8"))
     except Exception as e:

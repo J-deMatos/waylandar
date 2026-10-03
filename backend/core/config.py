@@ -115,6 +115,11 @@ def migrate_config(data):
         data["time_format"] = normalized_tf
         modified = True
 
+    # 7. Default widget height (fraction of the screen) if missing
+    if "widget_height_ratio" not in data:
+        data["widget_height_ratio"] = 0.9
+        modified = True
+
     return modified
 
 

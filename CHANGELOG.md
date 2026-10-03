@@ -9,7 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Widget header buttons: **Month** opens the floating dashboard (month grid, calendar sidebar and agenda), and **+** opens a New Event form.
 - Adding events to Nextcloud. The form takes a calendar, title, date, start/end time, an optional reminder and description, and writes the event over CalDAV via a new `waylandar create-event` subcommand. Times are stored as UTC so other clients read them correctly, and the widget resyncs as soon as the event is saved. Only Nextcloud is writable; the other providers stay read-only and their calendars are not offered in the form.
 
+### Changed
+- The widget now stretches to a fraction of each monitor's height (`widget_height_ratio`, default `0.9`, wizard option `[9]`) instead of a fixed `65%` capped at 800px. The gaps above and below scale with the screen, so on mixed monitor setups every screen shows the widget at the same relative size and a taller screen simply lists more events. Bars and other exclusive zones are still respected.
+
 ### Fixed
+- The widget's event list overran its bottom padding by 21px because its height was computed from a stale constant; it now fills exactly the space the header and divider leave.
 - Arch installs no longer require `quickshell-git`. The package depends on `quickshell`, which `extra/quickshell` and AUR `quickshell-git` both satisfy, so a niri shell that already has Quickshell does not have to be replaced.
 - CalDAV calendar colors (Nextcloud, iCloud, Radicale) are now preserved instead of being replaced by the generic fallback palette. The `calendar-color` PROPFIND was passed as a raw tag string, which raises inside `caldav.get_properties()` and was swallowed by the surrounding `except`, so every calendar silently fell back. Values are now normalized to `#RRGGBB`, dropping the alpha channel Nextcloud appends (`#RRGGBBAA`), and the fallback palette is used only when the property is absent or not a valid hex color.
 - Month grid event dots in the dashboard use their calendar's color instead of a fixed `Theme.primary`. A day showing events from several calendars takes the color of its earliest event.

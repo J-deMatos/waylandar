@@ -177,6 +177,16 @@ binds {
 }
 ```
 
+### Widget height
+
+The widget stretches vertically to a fraction of each monitor's height (90% by default), with the remaining space split into equal gaps above and below. On a mixed monitor setup every screen shows the widget at the same relative size; a taller screen simply lists more events. Bars and other panels are respected, so the widget never sits under them.
+
+Change the fraction with option `[9]` in the `waylandar` wizard, or set it directly in `~/.config/waylandar/config.json`:
+```json
+"widget_height_ratio": 0.8
+```
+Values from `0.3` to `1.0` are accepted; the widget picks the change up live.
+
 ---
 
 ## Fonts (Optional)

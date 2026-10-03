@@ -104,6 +104,11 @@ ShellRoot {
     property string targetScreenName: ""
     property string timeFormat: "12h"
 
+    // Fraction of each screen's height the widget occupies. The gap above and
+    // below is derived from it per screen, so monitors of different sizes show
+    // the widget at the same relative height (and a different number of events).
+    property real widgetHeightRatio: 0.9
+
     property var displayScreens: {
         let screens = Quickshell.screens;
         if (!screens || screens.length === 0) return [];
@@ -172,6 +177,12 @@ ShellRoot {
                     }
                     if (cfg.time_format !== undefined) {
                         timeFormat = cfg.time_format === "24h" ? "24h" : "12h";
+                    }
+                    if (cfg.widget_height_ratio !== undefined) {
+                        let r = Number(cfg.widget_height_ratio);
+                        if (!isNaN(r)) {
+                            widgetHeightRatio = Math.max(0.3, Math.min(1.0, r));
+                        }
                     }
                     
                     let enabled = {};
@@ -428,20 +439,31 @@ ShellRoot {
 
             id: calendarWindow
             WlrLayershell.layer: WlrLayer.Bottom
-            
+
+            // Anchoring top and bottom lets the compositor size the window to
+            // this screen, minus the gaps. Reserve no space of our own but keep
+            // respecting bars and other panels' exclusive zones.
+            exclusionMode: ExclusionMode.Normal
+            exclusiveZone: 0
+
+            property real screenHeight: modelData ? modelData.height : Screen.height
+            property real screenWidth: modelData ? modelData.width : Screen.width
+            // Same relative height on every monitor: the gap scales with the
+            // screen, with a floor so small displays keep some breathing room.
+            property real verticalGap: Math.max(20, Math.round(screenHeight * (1 - shellRoot.widgetHeightRatio) / 2))
+
             anchors {
                 top: true
+                bottom: true
                 right: true
             }
             margins {
-                top: 20
+                top: calendarWindow.verticalGap
+                bottom: calendarWindow.verticalGap
                 right: 20
             }
-            
-            implicitWidth: Math.max(360, Math.min(480, (modelData ? modelData.width : Screen.width) * 0.22))
-            property real chromeHeight: 45 + 1 + 60 + 40  
 
-            implicitHeight: Math.max(450, Math.min(800, (modelData ? modelData.height : Screen.height) * 0.65))
+            implicitWidth: Math.max(360, Math.min(480, screenWidth * 0.22))
             color: "transparent"
             
             Rectangle {
@@ -457,6 +479,7 @@ ShellRoot {
                     spacing: 20
 
                     Components.WidgetHeader {
+                        id: widgetHeader
                         calendarCount: shellRoot.calendarCount
                         minutesUntilSync: shellRoot.minutesUntilSync
                         isSyncing: pythonScript.running
@@ -483,6 +506,7 @@ ShellRoot {
                     }
 
                     Rectangle {
+                        id: headerDivider
                         width: parent.width
                         height: 1
                         color: Theme.outline
@@ -490,7 +514,9 @@ ShellRoot {
 
                     Item {
                         width: parent.width
-                        height: parent.height - 65
+                        // Fill whatever the header and divider leave, so the
+                        // list ends exactly at the bottom padding.
+                        height: parent.height - widgetHeader.height - headerDivider.height - 2 * parent.spacing
 
                         Components.CalendarList {
                             id: calendarList

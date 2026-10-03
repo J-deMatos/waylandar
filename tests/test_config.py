@@ -22,13 +22,13 @@ class TestConfigMigrationAndValidation(unittest.TestCase):
         self.assertEqual(data.get("time_format"), "12h")
 
     def test_migrate_config_preserves_valid_12h(self):
-        data = {"time_format": "12h", "display_mode": "all"}
+        data = {"time_format": "12h", "display_mode": "all", "widget_height_ratio": 0.9}
         modified = config.migrate_config(data)
         self.assertFalse(modified)
         self.assertEqual(data["time_format"], "12h")
 
     def test_migrate_config_preserves_valid_24h(self):
-        data = {"time_format": "24h", "display_mode": "all"}
+        data = {"time_format": "24h", "display_mode": "all", "widget_height_ratio": 0.9}
         modified = config.migrate_config(data)
         self.assertFalse(modified)
         self.assertEqual(data["time_format"], "24h")

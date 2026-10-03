@@ -80,7 +80,8 @@ def interactive_wizard():
         print(f"  {C_BOLD}[6]{C_END} Change Sync Interval (Current: {config.get('sync_interval', 60)}m)")
         print(f"  {C_BOLD}[7]{C_END} Change Widget Display Mode (Current: {config.get('display_mode', 'all')})")
         print(f"  {C_BOLD}[8]{C_END} Change Time Format (Current: {config.get('time_format', '12h')})")
-        print(f"  {C_BOLD}[9]{C_END} Exit")
+        print(f"  {C_BOLD}[9]{C_END} Change Widget Height (Current: {round(config.get('widget_height_ratio', 0.9) * 100)}% of screen)")
+        print(f"  {C_BOLD}[10]{C_END} Exit")
 
         choice = input(f"\n{C_BOLD}Select choice:{C_END} ").strip()
         if choice == "1":
@@ -134,7 +135,9 @@ def interactive_wizard():
             change_display_mode(config)
         elif choice == "8":
             change_time_format(config)
-        elif choice == "9" or choice.lower() == "q":
+        elif choice == "9":
+            change_widget_height(config)
+        elif choice == "10" or choice.lower() == "q":
             sys.exit(0)
         else:
             print(f"{C_FAIL}Invalid choice.{C_END}")
@@ -543,6 +546,25 @@ def change_sync_interval(config):
         print(f"Sync interval updated to {val} minutes.")
     except ValueError:
         print("Invalid input. Must be an integer.")
+
+
+def change_widget_height(config):
+    current = config.get("widget_height_ratio", 0.9)
+    print(f"\n{C_CYAN}Current widget height: {round(current * 100)}% of the screen{C_END}")
+    print("The widget stretches to this fraction of each monitor's height, so it")
+    print("looks the same size on every screen and simply lists more or fewer events.")
+    val = input(f"{C_CYAN}Enter new height as a percentage (30-100):{C_END} ").strip().rstrip("%")
+    try:
+        pct = int(val)
+    except ValueError:
+        print(f"{C_FAIL}Invalid input. Must be a whole number.{C_END}")
+        return
+    if pct < 30 or pct > 100:
+        print(f"{C_FAIL}Height must be between 30 and 100.{C_END}")
+        return
+    config["widget_height_ratio"] = pct / 100
+    save_config(config)
+    print(f"\n{C_GREEN}Widget height set to {pct}% of the screen.{C_END}")
 
 
 def change_display_mode(config):

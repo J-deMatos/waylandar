@@ -86,6 +86,20 @@ ShellRoot {
     // Adding events is Nextcloud-only, so the dialog is offered the calendars
     // belonging to enabled Nextcloud accounts and nothing else.
     property var nextcloudAccountIds: ({})
+    // One {name, url} per enabled Nextcloud account, pointing at the Calendar
+    // app on that server. Shown as a small footer link under the list.
+    property var nextcloudWebLinks: []
+
+    // "https://host/remote.php/dav" -> "https://host/index.php/apps/calendar/"
+    // The index.php form works whether or not the server has pretty URLs on.
+    function nextcloudCalendarUrl(davUrl) {
+        let m = String(davUrl || "").match(/^(https?:\/\/[^\/]+)(\/.*?)?\/remote\.php(\/|$)/i);
+        if (m) {
+            return m[1] + (m[2] || "") + "/index.php/apps/calendar/";
+        }
+        let origin = String(davUrl || "").match(/^(https?:\/\/[^\/]+)/i);
+        return origin ? origin[1] + "/index.php/apps/calendar/" : "";
+    }
     property var nextcloudCalendars: {
         let out = [];
         for (let i = 0; i < allRawCalendars.length; i++) {
@@ -203,13 +217,19 @@ ShellRoot {
                     enabledAccountIds = enabled;
 
                     let ncIds = {};
+                    let ncLinks = [];
                     let ncAccounts = (providers.nextcloud || {}).accounts || [];
                     for (let i = 0; i < ncAccounts.length; i++) {
                         if (ncAccounts[i].enabled !== false) {
                             ncIds[ncAccounts[i].id] = true;
+                            let url = nextcloudCalendarUrl(ncAccounts[i].url);
+                            if (url !== "") {
+                                ncLinks.push({ name: ncAccounts[i].name || ncAccounts[i].username || "Nextcloud", url: url });
+                            }
                         }
                     }
                     nextcloudAccountIds = ncIds;
+                    nextcloudWebLinks = ncLinks;
                 } catch(e) {}
             }
             if (!pythonScript.running) {
@@ -533,7 +553,44 @@ ShellRoot {
                         Components.LoadingSpinner {
                             active: pythonScript.running
                         }
+
+                        // Tiny link in the corner of the list, taking no space of
+                        // its own: opens the Nextcloud Calendar web app for each
+                        // enabled account. Nearly invisible until hovered.
+                        Row {
+                            id: nextcloudFooter
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            spacing: 10
+                            visible: shellRoot.nextcloudWebLinks.length > 0
+
+                            Repeater {
+                                model: shellRoot.nextcloudWebLinks
+
+                                Text {
+                                    required property var modelData
+                                    text: shellRoot.nextcloudWebLinks.length > 1
+                                          ? modelData.name + " ↗"
+                                          : "Nextcloud ↗"
+                                    font.pixelSize: Fonts.px(9)
+                                    font.family: Fonts.family
+                                    color: Theme.colorOnSurfaceVariant
+                                    opacity: footerMouse.containsMouse ? 0.9 : 0.3
+                                    Behavior on opacity { NumberAnimation { duration: 150 } }
+
+                                    MouseArea {
+                                        id: footerMouse
+                                        anchors.fill: parent
+                                        anchors.margins: -4
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Qt.openUrlExternally(modelData.url)
+                                    }
+                                }
+                            }
+                        }
                     }
+
                 }
             }
         }

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Added
 - Widget header buttons: **Month** opens the floating dashboard (month grid, calendar sidebar and agenda), and **+** opens a New Event form.
 - Adding events to Nextcloud. The form takes a calendar, title, date, start/end time, an optional reminder and description, and writes the event over CalDAV via a new `waylandar create-event` subcommand. Times are stored as UTC so other clients read them correctly, and the widget resyncs as soon as the event is saved. Only Nextcloud is writable; the other providers stay read-only and their calendars are not offered in the form.
+- A tiny "Nextcloud ↗" link in the bottom corner of the widget's event list that opens the Calendar web app of each enabled Nextcloud account in the browser. It overlays the list rather than taking a row of its own. The URL is derived from the account's CalDAV URL, so no extra configuration is needed. Nearly invisible until hovered; hidden when no Nextcloud account is enabled.
 
 ### Changed
 - The widget now stretches to a fraction of each monitor's height (`widget_height_ratio`, default `0.9`, wizard option `[9]`) instead of a fixed `65%` capped at 800px. The gaps above and below scale with the screen, so on mixed monitor setups every screen shows the widget at the same relative size and a taller screen simply lists more events. Bars and other exclusive zones are still respected.

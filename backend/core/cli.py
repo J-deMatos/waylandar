@@ -282,6 +282,133 @@ def handle_toggle_account_cli(args):
     sys.exit(0)
 
 
+def normalize_nextcloud_url(url):
+    """Accept either the server address or its full CalDAV URL.
+
+    Every Nextcloud serves CalDAV under ``/remote.php/dav``, so a bare
+    ``https://cloud.example.com`` is completed rather than rejected.
+    """
+    url = (url or "").strip().rstrip("/")
+    if url and "/remote.php" not in url:
+        url += "/remote.php/dav"
+    return url
+
+
+def apply_nextcloud_account_change(config, action, payload, test_connection):
+    """Add, update or remove one Nextcloud account in ``config``, in place.
+
+    ``payload`` holds ``id`` (update/remove), ``name``, ``url``, ``username``
+    and ``password``; on update an empty password keeps the stored one.
+    ``test_connection(url, username, password)`` is called whenever the
+    credentials are new or changed, and nothing is changed if it fails.
+    Returns ``{"ok": True, "id": ...}`` or ``{"ok": False, "error": ...}``.
+    """
+    accounts = config.setdefault("providers", {}).setdefault("nextcloud", {}).setdefault("accounts", [])
+    acc_id = (payload.get("id") or "").strip()
+    name = (payload.get("name") or "").strip()
+    url = normalize_nextcloud_url(payload.get("url"))
+    username = (payload.get("username") or "").strip()
+    password = (payload.get("password") or "").strip()
+
+    def is_duplicate(other_id):
+        return any(
+            a.get("id") != other_id and a.get("url") == url and a.get("username") == username for a in accounts
+        )
+
+    if action == "add":
+        if not url or not username or not password:
+            return {"ok": False, "error": "Server URL, username and app password are all required."}
+        if is_duplicate(None):
+            return {"ok": False, "error": f"{username} on that server is already configured."}
+        if not test_connection(url, username, password):
+            return {"ok": False, "error": "Could not connect. Check the URL, username and app password."}
+        acc_id = str(uuid.uuid4())
+        accounts.append(
+            {
+                "id": acc_id,
+                "name": name or f"Nextcloud - {username}",
+                "url": url,
+                "username": username,
+                "password": password,
+                "enabled": True,
+            }
+        )
+        return {"ok": True, "id": acc_id}
+
+    account = next((a for a in accounts if a.get("id") == acc_id), None)
+    if account is None:
+        return {"ok": False, "error": "That Nextcloud account no longer exists."}
+
+    if action == "remove":
+        accounts.remove(account)
+        return {"ok": True, "id": acc_id}
+
+    if action == "update":
+        if not url or not username:
+            return {"ok": False, "error": "Server URL and username are required."}
+        if is_duplicate(acc_id):
+            return {"ok": False, "error": f"{username} on that server is already configured."}
+        new_password = password or account.get("password", "")
+        changed = (url, username, new_password) != (account.get("url"), account.get("username"), account.get("password"))
+        if changed and not test_connection(url, username, new_password):
+            return {"ok": False, "error": "Could not connect. Check the URL, username and app password."}
+        account.update(
+            {
+                "name": name or account.get("name") or f"Nextcloud - {username}",
+                "url": url,
+                "username": username,
+                "password": new_password,
+            }
+        )
+        return {"ok": True, "id": acc_id}
+
+    return {"ok": False, "error": f"Unknown action '{action}'."}
+
+
+def handle_nextcloud_account_cli(args):
+    """Add, update or remove a Nextcloud account without the wizard.
+
+    Usage: waylandar nextcloud-account <add|update|remove>
+
+    The account fields are read as a JSON object from the WAYLANDAR_ACCOUNT
+    environment variable rather than the arguments, so the app password never
+    appears in the process list. Prints a single JSON object on stdout, like
+    create-event, for the dashboard's account manager.
+    """
+    import json
+
+    if len(args) < 3:
+        print(json.dumps({"ok": False, "error": "Missing action for nextcloud-account."}))
+        sys.exit(1)
+
+    try:
+        payload = json.loads(os.environ.get("WAYLANDAR_ACCOUNT") or "{}")
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        print(json.dumps({"ok": False, "error": "WAYLANDAR_ACCOUNT is not a JSON object."}))
+        sys.exit(1)
+
+    from providers import caldav
+
+    def test_connection(url, username, password):
+        return caldav.setup(
+            is_background=True,
+            provider_key="nextcloud",
+            url=url,
+            username=username,
+            password=password,
+        )
+
+    config = load_config()
+    result = apply_nextcloud_account_change(config, args[2], payload, test_connection)
+    if result.get("ok"):
+        save_config(config)
+
+    print(json.dumps(result))
+    sys.exit(0 if result.get("ok") else 1)
+
+
 NOT_NEXTCLOUD_ERROR = (
     "That calendar does not belong to a configured Nextcloud account. "
     "Adding and editing events is only supported for Nextcloud."

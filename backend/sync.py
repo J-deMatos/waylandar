@@ -13,6 +13,10 @@ if __name__ == "__main__":
         from core.cli import handle_edit_event_cli
 
         handle_edit_event_cli(sys.argv)
+    elif len(sys.argv) > 1 and sys.argv[1] == "nextcloud-account":
+        from core.cli import handle_nextcloud_account_cli
+
+        handle_nextcloud_account_cli(sys.argv)
     elif "--background" in sys.argv:
         from core.daemon import background_sync
 

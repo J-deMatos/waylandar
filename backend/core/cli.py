@@ -300,6 +300,9 @@ def handle_create_event_cli(args):
     Usage: waylandar create-event <account_id> <calendar_url> <title>
                                   <start_iso> <end_iso> [description] [reminder_minutes]
 
+    start_iso and end_iso may both be YYYY-MM-DD for an all-day event, the
+    end being the day after it finishes.
+
     Prints a single JSON object on stdout so the widget can report the result
     without parsing prose. Only Nextcloud accounts are handled; the other
     providers have no write path yet.

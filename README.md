@@ -101,6 +101,8 @@ When prompted in the wizard, simply provide:
 2. Your Nextcloud Username
 3. An App Password (create this in Nextcloud Settings → Security → Devices & sessions)
 
+You can also skip the wizard: open the **Month** dashboard and click **Manage Nextcloud** at the bottom of the calendar sidebar. From there you can add, edit and remove Nextcloud accounts, including several on different servers. For the server you can enter just the address (e.g. `https://your-server.com`). The connection is tested before anything is saved. The account manager opens in a small window of its own while the dashboard steps aside, so you can switch to your browser or password manager and copy each field in turn; clicking elsewhere does not close it, only **Done**, Escape or a save do. Super+T (the widget's `toggleOnTop` bind below) sends it to the desktop and brings it back, like the New Event form.
+
 ### Option B: Google Calendar
 Waylandar uses OAuth 2.0 and requires your own Google Cloud credentials. One-time setup:
 
@@ -162,7 +164,19 @@ Bind the dashboard to a key:
 bind = SUPER, C, exec, waylandar-dashboard
 ```
 
-> If you installed manually, replace `waylandar-widget` / `waylandar-dashboard` with `quickshell -p /path/to/waylandar/frontend/widget.qml`.
+Raise the widget above your windows, and send it back to the desktop, with one key:
+```conf
+bind = SUPER, T, exec, quickshell ipc -p ~/.config/waylandar/frontend/widget.qml call widget toggleOnTop
+```
+While raised, the widget stays above ordinary windows. It only takes keyboard focus while the pointer is over it, so you can keep typing in the app underneath. On Hyprland it also shows over a fullscreen window: while the workspace on a monitor has one, the widget moves to the Overlay layer there, and back once the window leaves fullscreen. On other compositors fullscreen windows still cover it. The Month dashboard still opens above it.
+
+The **+** button opens the New Event form in its own window just left of the widget, raising the widget with it. The form is only as big as the form itself, so your other windows stay usable while it is open, to look up whatever the event needs. Clicking elsewhere never closes it; only Cancel, its ✕ button, Escape, or a successful save do. While it is open, Super+T raises and lowers the form and the widget together. If opening the form is what raised the widget, closing it puts the widget back on the desktop. It goes back to the desktop when the widget restarts. `setOnTop true|false` and `isOnTop` are also available, for scripts.
+
+Tick **All day** beside the date for an event without times; it covers that day, and a reminder on it counts its minutes back from the start of the day.
+
+To change an event, click it in the list and then **Edit**. The same form opens, filled in with the event's title, date, times, reminder and description. Edit is offered only on events in Nextcloud calendars you can write to. For a repeating event, only the occurrence you clicked changes; the rest of the series stays as it is. An event keeps its calendar and how many days it spans: changing the date moves the whole event, and switching **All day** on or off keeps the same days. If the event was changed somewhere else since the last sync, the save is refused rather than overwriting that change; sync and try again.
+
+> If you installed manually, replace `waylandar-widget` / `waylandar-dashboard` with `quickshell -p /path/to/waylandar/frontend/widget.qml`, and use that same path after `quickshell ipc -p`.
 
 ### Niri
 
@@ -186,6 +200,48 @@ Change the fraction with option `[9]` in the `waylandar` wizard, or set it direc
 "widget_height_ratio": 0.8
 ```
 Values from `0.3` to `1.0` are accepted; the widget picks the change up live.
+
+---
+
+## Scrolling through months
+
+The widget's list never ends: scroll past the last event and the next month loads, scroll above the first and the previous one does. Each month opens with its name as a banner, and events that are already over stay in the list, dimmed. The widget still opens on today, and returns there after five minutes left alone without the pointer over it. Whenever today is scrolled out of view, a small **↑ Today** or **↓ Today** button appears at the bottom of the list, pointing the way; click it to jump back.
+
+With the pointer over the widget:
+
+| Key | Moves to |
+| --- | --- |
+| Down / Up | the next / previous event |
+| Right / Left | the next / previous day |
+| Page Down | the start of the next month |
+| Page Up | the start of the previous month |
+| Home | today |
+
+The widget takes keyboard focus the way your compositor focuses windows, so with focus-follows-mouse the keys work as soon as the pointer is over it, and otherwise after a click. The same moves are available over IPC, for binding to keys that work without the pointer there: `nextMonth`, `previousMonth` and `today`, called like `toggleOnTop` above.
+
+Months other than the current one are fetched the first time you reach them, from the cache first, and refreshed with every sync. In the Month view, Page Down and Page Up switch to the next and previous month.
+
+---
+
+## Overlapping events
+
+Timed events that collide are drawn stacked, one tucked under the next, and the whole stack gets a pink aura around its outside, in both the widget and the dashboard agenda. Each card in the stack carries an **Attend** button. Pick one: it turns into **✓ Going**, the events it overlaps are dimmed and stop sending reminders, and the aura goes away. Click **Attend** on a dimmed event to switch, or **✓ Going** to undo the choice.
+
+Choices are remembered per event in `~/.cache/waylandar/attendance.json` and expire a day after the event. Only the events you attend are stored, so if a new event later lands on top of one you are attending, the clash is flagged again. All-day events never count as overlapping.
+
+The aura colour is `conflict` in `Theme.qml` (with `colorOnConflict` for the button text). It is a fixed pink rather than a wallpaper colour; change it there, or in `theme_template.qml` if you use Matugen.
+
+---
+
+## Reminders
+
+While the widget runs, it sends a desktop notification at each reminder time set on an event (e.g. "15 minutes before" in Nextcloud). Reminders are sent as critical notifications that never expire, so they stay on screen until you dismiss them, in your notification daemon's urgent style. The body shows the countdown, the event's time span and its calendar, behind a dot in the calendar's colour. A second reminder for the same event replaces the first rather than stacking up beside it.
+
+Events without a reminder of their own, typical of subscribed feeds, can get a default one. Set it with option `[10]` in the `waylandar` wizard, or directly in `~/.config/waylandar/config.json`:
+```json
+"default_reminder_minutes": 10
+```
+`0` rings when the event starts; remove the key (or answer `off` in the wizard) to turn it off, which is the default. It applies only to timed events in the widget's Upcoming Schedule, so calendars you have hidden never ring, and all-day events are left alone. An event card's reminder line says `(default)` when the reminder comes from this setting.
 
 ---
 

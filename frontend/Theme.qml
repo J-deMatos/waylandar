@@ -29,4 +29,16 @@ QtObject {
     property color error: "#CF6679"
     property color errorContainer: "#93000A"
     property color colorOnErrorContainer: "#FFDAD6"
+
+    // Overlapping events: the aura around a stack of cards that collide in
+    // time, and the text on the Attend button inside it. A fixed pink rather than a wallpaper
+    // colour, so the warning reads the same on every theme.
+    property color conflict: "#ff7eb6"
+    property color colorOnConflict: "#3b0a1f"
+
+    // Card backgrounds by day. Today is washed with the primary colour and
+    // tomorrow with the tertiary, so the next two days read differently at a
+    // glance; later days sit on the plain surface.
+    property color todaySurface: Qt.alpha("#ffb4a8", 0.16)
+    property color tomorrowSurface: Qt.alpha("#dec48c", 0.11)
 }

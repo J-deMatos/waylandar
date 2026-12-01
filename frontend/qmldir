@@ -2,3 +2,5 @@ module Theme
 singleton Theme 1.0 Theme.qml
 singleton Fonts 1.0 Fonts.qml
 singleton EventColors 1.0 EventColors.qml
+singleton Attendance 1.0 Attendance.qml
+singleton RaisedLayer 1.0 RaisedLayer.qml

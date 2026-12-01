@@ -85,6 +85,25 @@ ShellRoot {
     
     property bool isFetching: true
 
+    // Nextcloud accounts added from the account manager whose calendars have
+    // not shown up in a sync yet. Their calendars start out selected, so a new
+    // server's events appear without ticking each calendar by hand.
+    property var freshAccountIds: []
+    // A sync asked for while one was already running, run when it ends.
+    property bool resyncQueued: false
+
+    readonly property var nextcloudAccounts: {
+        let providers = parsedConfig.providers || {};
+        return providers.nextcloud ? (providers.nextcloud.accounts || []) : [];
+    }
+
+    function requestResync() {
+        if (pythonScript.running)
+            resyncQueued = true;
+        else
+            pythonScript.running = true;
+    }
+
     function updateMonthGrid() {
         let year = currentViewYear;
         let month = currentViewMonth;
@@ -237,6 +256,23 @@ ShellRoot {
             }
             selectedCalendarIds = sel;
         }
+
+        if (freshAccountIds.length > 0) {
+            let stillFresh = freshAccountIds.slice();
+            for (let i = 0; i < calendars.length; i++) {
+                if (stillFresh.indexOf(calendars[i].account_id) !== -1)
+                    sel[calendars[i].id] = true;
+            }
+            stillFresh = stillFresh.filter(function(id) {
+                return !calendars.some(function(c) { return c.account_id === id; });
+            });
+            if (stillFresh.length !== freshAccountIds.length) {
+                freshAccountIds = stillFresh;
+                selectedCalendarIds = sel;
+                saveSelectedCals.payload = JSON.stringify(sel);
+                saveDebounceTimer.restart();
+            }
+        }
         
         if (parsedData.error) {
             authError = parsedData.error;
@@ -289,6 +325,13 @@ ShellRoot {
         id: pythonScript
         command: ["sh", "-c", "if [ -f backend/sync.py ]; then cd backend && uv run python sync.py \"$1\" \"$2\" --background; elif command -v waylandar >/dev/null 2>&1; then waylandar \"$1\" \"$2\" --background; else echo '{\"error\": \"Backend not found\"}'; fi", "waylandar", currentViewYear.toString(), (currentViewMonth + 1).toString()]
         running: true
+
+        onExited: {
+            if (shellRoot.resyncQueued) {
+                shellRoot.resyncQueued = false;
+                running = true;
+            }
+        }
         
         stdout: StdioCollector {
             waitForEnd: true
@@ -326,6 +369,18 @@ ShellRoot {
                 pythonScript.running = true;
             }
         }
+    }
+
+    function changeMonth(offset) {
+        currentViewMonth += offset;
+        if (currentViewMonth < 0) {
+            currentViewMonth = 11;
+            currentViewYear--;
+        } else if (currentViewMonth > 11) {
+            currentViewMonth = 0;
+            currentViewYear++;
+        }
+        pythonScript.running = true;
     }
 
     function handleAccountToggle(accountId, provider, enabled) {
@@ -396,6 +451,48 @@ ShellRoot {
         toggleAccountProcess.running = true;
     }
 
+    // Runs `waylandar nextcloud-account <action>` for the account manager. The
+    // account goes in through the environment, not the arguments, so the app
+    // password stays out of the process list.
+    Process {
+        id: nextcloudAccountProcess
+        property string action: ""
+
+        function run(action, account) {
+            if (running)
+                return;
+            nextcloudAccountProcess.action = action;
+            environment = { "WAYLANDAR_ACCOUNT": JSON.stringify(account) };
+            command = [
+                "sh", "-c",
+                "if [ -f backend/sync.py ]; then cd backend && uv run python sync.py nextcloud-account \"$1\"; elif command -v waylandar >/dev/null 2>&1; then waylandar nextcloud-account \"$1\"; else echo '{\"ok\": false, \"error\": \"Backend not found\"}'; fi",
+                "waylandar", action
+            ];
+            nextcloudAccountsDialog.busy = true;
+            running = true;
+        }
+
+        stdout: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: {
+                nextcloudAccountsDialog.busy = false;
+                let result = null;
+                try {
+                    result = JSON.parse(text);
+                } catch (e) {}
+                if (!result || !result.ok) {
+                    nextcloudAccountsDialog.errorMessage = result && result.error ? result.error : "The backend did not answer.";
+                    return;
+                }
+                if (nextcloudAccountProcess.action === "add")
+                    shellRoot.freshAccountIds = shellRoot.freshAccountIds.concat([result.id]);
+                configFileWatcher.reload();
+                nextcloudAccountsDialog.showList();
+                shellRoot.requestResync();
+            }
+        }
+    }
+
     PanelWindow {
         id: dashboardWindow
         WlrLayershell.layer: WlrLayer.Overlay
@@ -419,10 +516,22 @@ ShellRoot {
         }
 
         Item {
+            id: keyHandler
             focus: true
             Keys.onEscapePressed: {
                 finalizeAccountToggle();
                 Qt.quit();
+            }
+            // Page Down and Page Up move to the next and previous month, like
+            // the arrows beside the month name.
+            Keys.onPressed: (event) => {
+                if (event.key === Qt.Key_PageDown) {
+                    shellRoot.changeMonth(1);
+                    event.accepted = true;
+                } else if (event.key === Qt.Key_PageUp) {
+                    shellRoot.changeMonth(-1);
+                    event.accepted = true;
+                }
             }
         }
 
@@ -500,6 +609,8 @@ ShellRoot {
                             pythonScript.running = true;
                         }
                     }
+
+                    onManageNextcloudRequested: nextcloudAccountsDialog.show()
                 }
 
                 Rectangle { width: 1; height: parent.height; color: Theme.outline }
@@ -517,15 +628,7 @@ ShellRoot {
                     isFetching: shellRoot.isFetching
                     
                     onChangeMonth: function(offset) {
-                        shellRoot.currentViewMonth += offset;
-                        if (shellRoot.currentViewMonth < 0) { 
-                            shellRoot.currentViewMonth = 11; 
-                            shellRoot.currentViewYear--; 
-                        } else if (shellRoot.currentViewMonth > 11) { 
-                            shellRoot.currentViewMonth = 0; 
-                            shellRoot.currentViewYear++; 
-                        }
-                        pythonScript.running = true;
+                        shellRoot.changeMonth(offset);
                     }
                     
                     onDateSelected: function(dateStr) {
@@ -599,6 +702,49 @@ ShellRoot {
                     }
                 }
             }
+        }
+    }
+
+    // Opened from the sidebar. The dashboard covers the whole screen and
+    // closes on any click outside it, so it is hidden while the manager is
+    // open, leaving every other window usable, and comes back when the
+    // manager closes.
+    Components.NextcloudAccountsDialog {
+        id: nextcloudAccountsDialog
+        accounts: shellRoot.nextcloudAccounts
+
+        function show() {
+            nextcloudAccountsDialog.screen = dashboardWindow.screen;
+            dashboardWindow.visible = false;
+            nextcloudAccountsDialog.open();
+        }
+
+        onSaveRequested: (accountId, name, url, username, password) => {
+            nextcloudAccountProcess.run(accountId === "" ? "add" : "update", {
+                id: accountId, name: name, url: url, username: username, password: password
+            });
+        }
+
+        onRemoveRequested: (accountId) => {
+            nextcloudAccountProcess.run("remove", { id: accountId });
+        }
+
+        onDismissed: {
+            dashboardWindow.visible = true;
+            keyHandler.forceActiveFocus();
+        }
+    }
+
+    IpcHandler {
+        target: "dashboard"
+
+        // Sends the account manager to the desktop and brings it back. The
+        // widget's toggleOnTop (Super+T) forwards here, so the one key moves
+        // the manager too. Does nothing while the manager is closed.
+        function toggleOnTop(): bool {
+            if (!nextcloudAccountsDialog.visible)
+                return false;
+            return nextcloudAccountsDialog.toggleOnTop();
         }
     }
 }

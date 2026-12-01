@@ -81,7 +81,8 @@ def interactive_wizard():
         print(f"  {C_BOLD}[7]{C_END} Change Widget Display Mode (Current: {config.get('display_mode', 'all')})")
         print(f"  {C_BOLD}[8]{C_END} Change Time Format (Current: {config.get('time_format', '12h')})")
         print(f"  {C_BOLD}[9]{C_END} Change Widget Height (Current: {round(config.get('widget_height_ratio', 0.9) * 100)}% of screen)")
-        print(f"  {C_BOLD}[10]{C_END} Exit")
+        print(f"  {C_BOLD}[10]{C_END} Change Default Reminder (Current: {describe_default_reminder(config)})")
+        print(f"  {C_BOLD}[11]{C_END} Exit")
 
         choice = input(f"\n{C_BOLD}Select choice:{C_END} ").strip()
         if choice == "1":
@@ -137,7 +138,9 @@ def interactive_wizard():
             change_time_format(config)
         elif choice == "9":
             change_widget_height(config)
-        elif choice == "10" or choice.lower() == "q":
+        elif choice == "10":
+            change_default_reminder(config)
+        elif choice == "11" or choice.lower() == "q":
             sys.exit(0)
         else:
             print(f"{C_FAIL}Invalid choice.{C_END}")
@@ -752,6 +755,37 @@ def change_widget_height(config):
     config["widget_height_ratio"] = pct / 100
     save_config(config)
     print(f"\n{C_GREEN}Widget height set to {pct}% of the screen.{C_END}")
+
+
+def describe_default_reminder(config):
+    minutes = config.get("default_reminder_minutes")
+    if not isinstance(minutes, int) or isinstance(minutes, bool) or minutes < 0:
+        return "off"
+    return "at start" if minutes == 0 else f"{minutes} min before"
+
+
+def change_default_reminder(config):
+    print(f"\n{C_CYAN}Current default reminder: {describe_default_reminder(config)}{C_END}")
+    print("Timed events in the widget's Upcoming Schedule that have no reminder of")
+    print("their own ring this many minutes before they start. Calendars hidden from")
+    print("the widget and all-day events never get it.")
+    val = input(f"{C_CYAN}Enter minutes before the event (0 = at start), or 'off':{C_END} ").strip().lower()
+    if val == "off":
+        config.pop("default_reminder_minutes", None)
+        save_config(config)
+        print(f"\n{C_GREEN}Default reminder turned off.{C_END}")
+        return
+    try:
+        minutes = int(val)
+    except ValueError:
+        print(f"{C_FAIL}Invalid input. Must be a whole number of minutes, or 'off'.{C_END}")
+        return
+    if minutes < 0:
+        print(f"{C_FAIL}Minutes cannot be negative.{C_END}")
+        return
+    config["default_reminder_minutes"] = minutes
+    save_config(config)
+    print(f"\n{C_GREEN}Default reminder set to {describe_default_reminder(config)}.{C_END}")
 
 
 def change_display_mode(config):

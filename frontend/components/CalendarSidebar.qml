@@ -17,6 +17,7 @@ Item {
     signal toggleCalendar(string calendarId)
     signal toggleAccount(string accountId, string provider, bool enabled)
     signal syncRequested()
+    signal manageNextcloudRequested()
 
     property var parsedConfig: ({})
 
@@ -214,7 +215,7 @@ Item {
         ListView {
             id: accountsListView
             width: parent.width
-            height: parent.height - headerLayout.height - cliLabel.height - 50
+            height: parent.height - headerLayout.height - manageNextcloudButton.height - cliLabel.height - 60
             model: root.groupedAccounts
             spacing: 16
             clip: true
@@ -351,14 +352,51 @@ Item {
         }
     }
     
-    // Bottom-aligned CLI management hint
+    // Opens the Nextcloud account manager, for adding, editing and removing
+    // servers without the CLI wizard.
+    Rectangle {
+        id: manageNextcloudButton
+        anchors.bottom: cliLabel.top
+        anchors.bottomMargin: 10
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.min(parent.width - 40, manageNextcloudText.implicitWidth + 28)
+        height: 30
+        radius: 8
+        color: manageNextcloudMouse.containsMouse ? Theme.surfaceVariant : Theme.surface
+        border.color: Theme.outline
+        border.width: 1
+
+        Behavior on color { ColorAnimation { duration: 150 } }
+
+        Text {
+            id: manageNextcloudText
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, parent.width - 16)
+            text: "Manage Nextcloud"
+            font.pixelSize: Fonts.px(12)
+            font.bold: true
+            font.family: Fonts.family
+            color: Theme.colorOnSurface
+            elide: Text.ElideRight
+        }
+
+        MouseArea {
+            id: manageNextcloudMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.manageNextcloudRequested()
+        }
+    }
+
+    // Bottom-aligned CLI management hint, for the other providers
     Text {
         id: cliLabel
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottomMargin: 15
-        text: "Manage Accounts in CLI\n(run 'waylandar' in terminal)"
+        text: "Other accounts: run 'waylandar'\nin a terminal"
         font.pixelSize: Fonts.px(11)
         font.italic: true
         font.family: Fonts.family

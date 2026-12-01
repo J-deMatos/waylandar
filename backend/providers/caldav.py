@@ -5,10 +5,42 @@ import caldav
 import icalendar
 import recurring_ical_events
 from caldav.elements import ical as caldav_ical
+from caldav.elements.base import BaseElement
+from caldav.lib.namespace import ns
 
 # PROPFIND name for the de-facto standard calendar colour property, as served by
 # Nextcloud, iCloud, Radicale and friends: "{http://apple.com/ns/ical/}calendar-color".
 CALENDAR_COLOR_TAG = caldav_ical.CalendarColor.tag
+
+
+class CurrentUserPrivilegeSet(BaseElement):
+    """RFC 3744 property listing what the logged-in user may do to a resource.
+
+    The caldav library has no element for it, and get_properties() needs one.
+    """
+
+    tag = ns("D", "current-user-privilege-set")
+
+
+# Any of these on a calendar lets the user put a new event into it. Read-only
+# calendars (Nextcloud WebCal subscriptions, the contact birthdays calendar,
+# calendars shared read-only) grant none of them.
+ADD_EVENT_PRIVILEGES = frozenset(ns("D", p) for p in ("bind", "write", "all"))
+
+
+def can_add_events(privilege_set):
+    """Whether a current-user-privilege-set value allows adding an event.
+
+    ``privilege_set`` is the parsed XML element get_properties() returns:
+    <current-user-privilege-set> holding one <privilege> per right, each with
+    the right as its only child. Returns None when the server sent nothing
+    usable, so callers can treat an unknown calendar as writable instead of
+    hiding it.
+    """
+    if privilege_set is None or not hasattr(privilege_set, "iter"):
+        return None
+    granted = {right.tag for privilege in privilege_set for right in privilege}
+    return bool(granted & ADD_EVENT_PRIVILEGES)
 
 # Nextcloud only lists WebCal subscriptions (read-only calendars added from an
 # external ICS/WebCal URL) in its CalDAV interface when the client opts in with
@@ -166,13 +198,17 @@ def fetch(account_id, account_name, url, username, password, year=None, month=No
         cal_name = cal.name if hasattr(cal, "name") and cal.name else f"Calendar {i + 1}"
 
         cal_color = fallback_colors[i % len(fallback_colors)]
+        writable = None
         try:
             # get_properties() needs BaseElement instances; a raw tag string raises
             # AttributeError inside the library and would silently lose the colour.
-            props = cal.get_properties([caldav_ical.CalendarColor()])
+            # The privileges ride along in the same PROPFIND.
+            props = cal.get_properties([caldav_ical.CalendarColor(), CurrentUserPrivilegeSet()])
             server_color = normalize_calendar_color(props.get(CALENDAR_COLOR_TAG)) if props else None
             if server_color:
                 cal_color = server_color
+            if props:
+                writable = can_add_events(props.get(CurrentUserPrivilegeSet.tag))
         except Exception:
             pass
 
@@ -183,6 +219,9 @@ def fetch(account_id, account_name, url, username, password, year=None, month=No
             "selected": True,
             "account_id": account_id,
             "account_name": account_name,
+            # False only when the server says so: the New Event form leaves
+            # these out, since saving to them would be refused.
+            "writable": writable is not False,
         }
 
         events = []

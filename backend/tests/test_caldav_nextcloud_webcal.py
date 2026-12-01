@@ -22,6 +22,14 @@ HOME = "/remote.php/dav/calendars/alice/"
 NATIVE = HOME + "personal/"
 SUBSCRIBED = HOME + "holidays_shared_by_cache/"
 
+# What Nextcloud answers for current-user-privilege-set (checked against a real
+# server): full rights on the user's own calendars, read plus renaming and
+# recolouring on a WebCal subscription.
+OWNER_PRIVILEGES = ["read", "read-acl", "read-current-user-privilege-set", "read-free-busy",
+                    "write", "write-acl", "write-content", "write-properties", "bind", "unbind", "unlock"]
+SUBSCRIPTION_PRIVILEGES = ["read", "read-acl", "read-current-user-privilege-set", "read-free-busy",
+                           "write-properties"]
+
 NATIVE_ICS = textwrap.dedent(
     """\
     BEGIN:VCALENDAR
@@ -109,6 +117,7 @@ class FakeNextcloud:
                 "name": "Personal",
                 "color": "#0082C9FF",
                 "types": ["<d:collection/>", "<c:calendar/>"],
+                "privileges": OWNER_PRIVILEGES,
             }
         ]
         if webcal:
@@ -118,6 +127,7 @@ class FakeNextcloud:
                     "name": "Holidays",
                     "color": "#FF0000FF",
                     "types": ["<d:collection/>", "<c:calendar/>", "<cs:subscribed/>"],
+                    "privileges": SUBSCRIPTION_PRIVILEGES,
                 }
             )
         return cals
@@ -142,6 +152,9 @@ class FakeNextcloud:
                     f"<d:displayname>{escape(cal['name'])}</d:displayname>",
                     f"<x1:calendar-color>{cal['color']}</x1:calendar-color>",
                     "<c:supported-calendar-component-set><c:comp name=\"VEVENT\"/></c:supported-calendar-component-set>",
+                    "<d:current-user-privilege-set>"
+                    + "".join(f"<d:privilege><d:{p}/></d:privilege>" for p in cal["privileges"])
+                    + "</d:current-user-privilege-set>",
                 ]
         return None
 
@@ -276,3 +289,44 @@ def test_server_hides_subscriptions_without_the_header(server, monkeypatch):
     result = _fetch()
     assert set(_calendars_by_name(result)) == {"Personal"}
     assert not any(FakeNextcloud._webcal_enabled(h) for (_, _, h) in server.requests)
+
+
+# --- writability -----------------------------------------------------------------
+
+def test_own_calendars_are_writable(server):
+    assert _calendars_by_name(_fetch())["Personal"]["writable"] is True
+
+
+def test_subscriptions_are_not_writable(server):
+    """Saving a new event to a WebCal subscription is refused, so it is flagged."""
+    assert _calendars_by_name(_fetch())["Holidays"]["writable"] is False
+
+
+def test_calendar_without_privileges_counts_as_writable(server, monkeypatch):
+    """A server that does not report privileges must not lose its calendars."""
+    monkeypatch.setattr(FakeNextcloud, "_calendars", lambda self, webcal: [
+        {"href": NATIVE, "name": "Personal", "color": "#0082C9FF",
+         "types": ["<d:collection/>", "<c:calendar/>"], "privileges": []},
+    ])
+    personal = _calendars_by_name(_fetch())["Personal"]
+    assert personal["writable"] is True
+    assert personal["color"] == "#0082C9"
+
+
+def test_can_add_events_reads_rfc3744_privilege_sets():
+    from lxml import etree
+
+    def privilege_set(*rights):
+        return etree.fromstring(
+            '<d:current-user-privilege-set xmlns:d="DAV:">'
+            + "".join(f"<d:privilege><d:{r}/></d:privilege>" for r in rights)
+            + "</d:current-user-privilege-set>"
+        )
+
+    assert provider.can_add_events(privilege_set(*OWNER_PRIVILEGES)) is True
+    assert provider.can_add_events(privilege_set("read", "all")) is True
+    assert provider.can_add_events(privilege_set("read", "write")) is True
+    assert provider.can_add_events(privilege_set(*SUBSCRIPTION_PRIVILEGES)) is False
+    assert provider.can_add_events(privilege_set("read", "write-content")) is False
+    assert provider.can_add_events(None) is None
+    assert provider.can_add_events("") is None

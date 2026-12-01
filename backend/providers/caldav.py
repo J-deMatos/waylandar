@@ -4,6 +4,7 @@ import uuid
 import caldav
 import icalendar
 import recurring_ical_events
+from caldav.elements import dav as caldav_dav
 from caldav.elements import ical as caldav_ical
 from caldav.elements.base import BaseElement
 from caldav.lib.namespace import ns
@@ -294,9 +295,24 @@ def parse_caldav_events(
         except Exception:
             pass
 
+    # The expansion gives every occurrence a RECURRENCE-ID, single events
+    # included, so which UIDs really repeat is read from the source instead.
+    # Only those report a recurrence_id, which is what edit_event needs to
+    # change one occurrence rather than the whole series.
+    recurring_uids = {
+        str(c.get("UID"))
+        for c in master_cal.walk("VEVENT")
+        if "RRULE" in c or "RDATE" in c or "RECURRENCE-ID" in c
+    }
+
     events = recurring_ical_events.of(master_cal).between(start_date, end_date)
 
     for event in events:
+        uid = str(event.get("UID", "") or "")
+        recurrence_id = ""
+        if uid in recurring_uids and event.get("RECURRENCE-ID") is not None:
+            recurrence_id = event.get("RECURRENCE-ID").dt.isoformat()
+
         summary = str(event.get("SUMMARY", "Busy"))
         description = str(event.get("DESCRIPTION", ""))
 
@@ -366,10 +382,38 @@ def parse_caldav_events(
                 "calendar_name": cal_name,
                 "calendar_color": cal_color,
                 "account_id": account_id,
+                "uid": uid,
+                "recurrence_id": recurrence_id,
             }
         )
 
     return output
+
+
+def display_alarm(title, minutes_before):
+    """A VALARM that pops up ``minutes_before`` the event starts."""
+    alarm = icalendar.Alarm()
+    alarm.add("action", "DISPLAY")
+    alarm.add("description", title)
+    alarm.add("trigger", datetime.timedelta(minutes=-minutes_before))
+    return alarm
+
+
+def read_span(start, end):
+    """The form's start and end as values (see parse_when), checked.
+
+    Raises ValueError with a message that can be shown as it is.
+    """
+    try:
+        start_val = parse_when(start)
+        end_val = parse_when(end)
+    except (TypeError, ValueError):
+        raise ValueError(f"Could not read the date or time ({start} - {end}).") from None
+    if is_all_day(start_val) != is_all_day(end_val):
+        raise ValueError("Start and end must both be days, or both be times.")
+    if end_val <= start_val:
+        raise ValueError("The event ends before it starts.")
+    return start_val, end_val
 
 
 def create_event(
@@ -446,5 +490,188 @@ def create_event(
         if is_network_error(e):
             return {"ok": False, "error": f"Could not reach the server: {e!s}"}
         return {"ok": False, "error": f"The server rejected the event: {e!s}"}
+
+    return {"ok": True}
+
+
+# Marks a field edit_event should leave as it is on the server, so a
+# description or a set of reminders the form cannot show in full is not
+# rewritten just because the event was opened.
+KEEP = object()
+
+
+def parse_when(text):
+    """Read a time from the form: "YYYY-MM-DD" is a whole day, anything else an
+    ISO-8601 datetime, a value without an offset being local wall-clock time."""
+    text = (text or "").strip()
+    if len(text) == 10:
+        return datetime.date.fromisoformat(text)
+    value = datetime.datetime.fromisoformat(text)
+    return value if value.tzinfo is not None else value.astimezone()
+
+
+def is_all_day(value):
+    return isinstance(value, datetime.date) and not isinstance(value, datetime.datetime)
+
+
+def in_style_of(value, original):
+    """Express ``value`` the way the event already stores its times.
+
+    An event kept in a named zone stays in it, so its TZID and VTIMEZONE remain
+    valid and other clients still show it in that zone; a floating time stays
+    floating; anything else, including an all-day event given times, is
+    written in UTC like create_event does. Whole days are left as they are.
+    """
+    if is_all_day(value):
+        return value
+    if isinstance(original, datetime.datetime):
+        if original.tzinfo is None:
+            return value.astimezone().replace(tzinfo=None)
+        return value.astimezone(original.tzinfo)
+    return value.astimezone(datetime.timezone.utc)
+
+
+def same_moment(a, b):
+    """Whether two DTSTART/RECURRENCE-ID values name the same occurrence."""
+    if is_all_day(a) or is_all_day(b):
+        return (a if is_all_day(a) else a.date()) == (b if is_all_day(b) else b.date())
+    if a.tzinfo is None:
+        a = a.astimezone()
+    if b.tzinfo is None:
+        b = b.astimezone()
+    return a == b
+
+
+def apply_event_edit(
+    calendar, uid, title, start, end, description=KEEP, reminder_minutes=KEEP, recurrence_id=""
+):
+    """Change one event inside a parsed VCALENDAR, in place.
+
+    ``start`` and ``end`` are date or aware datetime values (see parse_when).
+    With ``recurrence_id`` (as fetch reports it) only that occurrence of a
+    repeating event changes: its existing override is edited, or one is added
+    with the series' other properties, and the series itself is untouched.
+    ``reminder_minutes`` None removes every reminder, a number replaces them
+    with that one. Returns None on success, or an error message.
+    """
+    events = [c for c in calendar.walk("VEVENT") if str(c.get("UID", "")) == uid]
+    master = next((c for c in events if "RECURRENCE-ID" not in c), None)
+
+    if recurrence_id:
+        if master is None or "DTSTART" not in master:
+            return "The repeating event this occurrence belongs to is no longer on the server."
+        occurrence = in_style_of(parse_when(recurrence_id), master["DTSTART"].dt)
+        target = next(
+            (c for c in events if "RECURRENCE-ID" in c and same_moment(c["RECURRENCE-ID"].dt, occurrence)),
+            None,
+        )
+        if target is None:
+            target = icalendar.Event.from_ical(master.to_ical())
+            for name in ("RRULE", "RDATE", "EXDATE", "EXRULE", "RECURRENCE-ID"):
+                target.pop(name, None)
+            target.add("recurrence-id", occurrence)
+            calendar.add_component(target)
+    else:
+        target = master
+        if target is None:
+            return "The event is no longer on the server."
+
+    original_start = target["DTSTART"].dt if "DTSTART" in target else None
+    now = datetime.datetime.now(datetime.timezone.utc)
+
+    for name in ("SUMMARY", "DTSTART", "DTEND", "DURATION", "DTSTAMP", "LAST-MODIFIED"):
+        target.pop(name, None)
+    target.add("summary", title)
+    target.add("dtstart", in_style_of(start, original_start))
+    target.add("dtend", in_style_of(end, original_start))
+    target.add("dtstamp", now)
+    target.add("last-modified", now)
+
+    sequence = int(target.pop("SEQUENCE", 0) or 0)
+    target.add("sequence", sequence + 1)
+
+    if description is not KEEP:
+        target.pop("DESCRIPTION", None)
+        if description and description.strip():
+            target.add("description", description.strip())
+
+    if reminder_minutes is not KEEP:
+        target.subcomponents = [c for c in target.subcomponents if c.name != "VALARM"]
+        if reminder_minutes is not None and reminder_minutes >= 0:
+            target.add_component(display_alarm(title, reminder_minutes))
+
+    return None
+
+
+def edit_event(
+    url,
+    username,
+    password,
+    calendar_url,
+    uid,
+    title,
+    start,
+    end,
+    description=KEEP,
+    reminder_minutes=KEEP,
+    recurrence_id="",
+):
+    """Change an event on a CalDAV calendar, found by its UID.
+
+    start and end are as for create_event, or both "YYYY-MM-DD" for an all-day
+    event, end then being the day after it ends. The rest is as for
+    apply_event_edit. Returns {"ok": True} or {"ok": False, "error": ...}.
+    """
+    if not title or not title.strip():
+        return {"ok": False, "error": "The event needs a title."}
+    if not calendar_url or not uid:
+        return {"ok": False, "error": "This event cannot be found on the server to edit."}
+
+    try:
+        start_val, end_val = read_span(start, end)
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
+
+    from caldav.lib import error as caldav_error
+
+    try:
+        client = make_client(url, username, password, timeout=15)
+        calendar = client.principal().calendar(cal_url=calendar_url)
+        obj = calendar.object_by_uid(uid)
+        # A search result keeps its ETag as the XML element, which the library
+        # tests for truth and so never sends. As text it goes out as If-Match,
+        # and a copy changed elsewhere since it was fetched is refused rather
+        # than overwritten.
+        etag = obj.props.get(caldav_dav.GetEtag.tag)
+        if etag is not None and not isinstance(etag, str):
+            obj.props[caldav_dav.GetEtag.tag] = etag.text
+        ical = icalendar.Calendar.from_ical(obj.data)
+        problem = apply_event_edit(
+            ical,
+            uid,
+            title.strip(),
+            start_val,
+            end_val,
+            description=description,
+            reminder_minutes=reminder_minutes,
+            recurrence_id=recurrence_id,
+        )
+        if problem:
+            return {"ok": False, "error": problem}
+        obj.data = ical.to_ical().decode("utf-8")
+        # Everything is merged above, and the sequence bumped on the edited
+        # component, so the library's own recurrence merge is not wanted: the
+        # whole calendar object goes back as it now stands, guarded by its ETag.
+        obj.save(only_this_recurrence=False, increase_seqno=False)
+    except caldav_error.NotFoundError:
+        return {"ok": False, "error": "The event is no longer on the server. Sync and try again."}
+    except caldav_error.ETagMismatchError:
+        return {"ok": False, "error": "The event was changed elsewhere in the meantime. Sync and try again."}
+    except Exception as e:
+        from core.errors import is_network_error
+
+        if is_network_error(e):
+            return {"ok": False, "error": f"Could not reach the server: {e!s}"}
+        return {"ok": False, "error": f"The server rejected the change: {e!s}"}
 
     return {"ok": True}

@@ -282,6 +282,18 @@ def handle_toggle_account_cli(args):
     sys.exit(0)
 
 
+NOT_NEXTCLOUD_ERROR = (
+    "That calendar does not belong to a configured Nextcloud account. "
+    "Adding and editing events is only supported for Nextcloud."
+)
+
+
+def find_nextcloud_account(config, account_id):
+    """The configured Nextcloud account with this id, or None."""
+    accounts = config.get("providers", {}).get("nextcloud", {}).get("accounts", [])
+    return next((a for a in accounts if a.get("id") == account_id), None)
+
+
 def handle_create_event_cli(args):
     """Create an event on a Nextcloud calendar.
 
@@ -316,20 +328,9 @@ def handle_create_event_cli(args):
         except ValueError:
             pass
 
-    config = load_config()
-    accounts = config.get("providers", {}).get("nextcloud", {}).get("accounts", [])
-    account = next((a for a in accounts if a.get("id") == account_id), None)
-
+    account = find_nextcloud_account(load_config(), account_id)
     if not account:
-        print(
-            json.dumps(
-                {
-                    "ok": False,
-                    "error": "That calendar does not belong to a configured Nextcloud account. "
-                    "Adding events is only supported for Nextcloud.",
-                }
-            )
-        )
+        print(json.dumps({"ok": False, "error": NOT_NEXTCLOUD_ERROR}))
         sys.exit(1)
 
     from providers import caldav as caldav_provider
@@ -344,6 +345,62 @@ def handle_create_event_cli(args):
         end,
         description=description,
         reminder_minutes=reminder_minutes,
+    )
+
+    print(json.dumps(result))
+    sys.exit(0 if result.get("ok") else 1)
+
+
+def handle_edit_event_cli(args):
+    """Change an event on a Nextcloud calendar.
+
+    Usage: waylandar edit-event <json>
+
+    The JSON object holds account_id, calendar_url, uid, title, start and end,
+    and optionally recurrence_id (to change one occurrence of a repeating
+    event), description and reminder_minutes. A description or reminder left
+    out is kept as it is on the server; reminder_minutes null removes the
+    reminders. start and end are local ISO times, or both YYYY-MM-DD for an
+    all-day event. Prints a single JSON object on stdout, like create-event.
+    """
+    import json
+
+    try:
+        payload = json.loads(args[2]) if len(args) > 2 else None
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        print(json.dumps({"ok": False, "error": "edit-event needs the event as a JSON object."}))
+        sys.exit(1)
+
+    account = find_nextcloud_account(load_config(), payload.get("account_id"))
+    if not account:
+        print(json.dumps({"ok": False, "error": NOT_NEXTCLOUD_ERROR}))
+        sys.exit(1)
+
+    from providers import caldav as caldav_provider
+
+    description = payload.get("description", caldav_provider.KEEP)
+    if description is not caldav_provider.KEEP:
+        description = str(description or "")
+
+    reminder_minutes = caldav_provider.KEEP
+    if "reminder_minutes" in payload:
+        value = payload["reminder_minutes"]
+        reminder_minutes = value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+    result = caldav_provider.edit_event(
+        account.get("url"),
+        account.get("username"),
+        account.get("password"),
+        str(payload.get("calendar_url") or ""),
+        str(payload.get("uid") or ""),
+        str(payload.get("title") or ""),
+        str(payload.get("start") or ""),
+        str(payload.get("end") or ""),
+        description=description,
+        reminder_minutes=reminder_minutes,
+        recurrence_id=str(payload.get("recurrence_id") or ""),
     )
 
     print(json.dumps(result))

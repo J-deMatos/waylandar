@@ -285,6 +285,10 @@ def parse_caldav_events(
 
         for component in event.walk():
             if component.name == "VALARM":
+                # ACTION:NONE (RFC 9074) is a placeholder that never fires;
+                # Apple Calendar writes one with TRIGGER 19760401T005545Z.
+                if str(component.get("ACTION", "")).upper() == "NONE":
+                    continue
                 trigger = component.get("TRIGGER")
                 if trigger:
                     td = trigger.dt
@@ -296,6 +300,11 @@ def parse_caldav_events(
                         # Calculate difference from event start time
                         # Ensure both are offset-aware or offset-naive before subtracting
                         s_val = start_val
+                        if not isinstance(s_val, datetime.datetime):
+                            # An all-day event starts at local midnight; a bare
+                            # date has no tzinfo and would raise below, which
+                            # dropped the whole calendar for that month.
+                            s_val = datetime.datetime.combine(s_val, datetime.time()).astimezone()
                         if s_val.tzinfo is not None and td.tzinfo is None:
                             td = td.replace(tzinfo=datetime.timezone.utc)
                         elif s_val.tzinfo is None and td.tzinfo is not None:

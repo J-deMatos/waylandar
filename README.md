@@ -6,7 +6,7 @@ A standalone Wayland Calendar widget and dashboard built with Quickshell (QML) a
 
 Officially supports configuring **multiple concurrent accounts** for all providers: **Google Calendar**, **Nextcloud Calendar (CalDAV)**, **Apple iCloud Calendar**, **ICS Feed Subscriptions**, and **Local Directories** (for parsing local `.ics` files managed by vdirsyncer, Nextcloud Client, or custom scripts).
 
-> **Note:** Waylandar is currently read-only. You can reliably view your schedule and receive background notifications, but you cannot create or edit events directly from the widget yet. Push support for event creation is planned for a future release.
+> **Note:** This is a fork of [samjoshuadud/waylandar](https://github.com/samjoshuadud/waylandar). The original is read-only. This version can also add and edit events in Nextcloud calendars, and it reworks the widget's agenda. Google, iCloud, ICS feeds and local directories stay read-only. See [What this fork changes](#what-this-fork-changes).
 
 ![Demo](assets/demo-v1.1.gif)
 
@@ -20,19 +20,58 @@ Background sync polls your calendars and fires `notify-send` notifications based
 
 ---
 
+## What this fork changes
+
+This fork is built on the original's `main` branch after v1.5.0, so it includes everything the original offers. The additions focus on Nextcloud and on the widget's event list. Each one is described in more detail further down, and in full under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
+
+**Adding and editing Nextcloud events.** The original only reads calendars.
+- A **+** button in the widget header opens a New Event form. It saves to any Nextcloud calendar you can write to, and it handles all-day events too. See [Hyprland](#hyprland).
+- To change an event, click it and then **Edit**. For a repeating event, only the occurrence you clicked changes. If someone changed the event elsewhere since the last sync, the save is refused, so their change is never overwritten.
+- A **Manage Nextcloud** button in the Month dashboard adds, edits and removes Nextcloud accounts without the terminal wizard. It tests each connection before saving. See [Option A](#option-a-nextcloud-calendar-caldav).
+
+**Event list.**
+- The list keeps scrolling into earlier and later months. Each month starts with a banner, and past events stay in the list, dimmed. Keys move between events, days and months, and a button jumps back to today. See [Scrolling through months](#scrolling-through-months).
+- Overlapping events are drawn as a stack with a pink outline, and an **Attend** button lets you pick one of them. The others are dimmed and their reminders stop. See [Overlapping events](#overlapping-events).
+- All-day and multi-day events are drawn as a coloured line down the side of the list, across the days they cover. They no longer count as clashing with every event during those days.
+- Today and tomorrow stand out: their headers show the date, and their cards are tinted.
+- A **Month** button in the header opens the dashboard. A faint "Nextcloud ↗" link in the corner opens the Nextcloud Calendar web app.
+
+**Widget.**
+- An IPC call, `toggleOnTop`, raises the widget above your windows and sends it back to the desktop. Bind it to a key such as Super+T. On Hyprland, the raised widget also shows over fullscreen windows.
+- The widget's height is a share of each monitor's height (`widget_height_ratio`, 90% by default). The original used 65% of the screen, capped at 800 px. See [Widget height](#widget-height).
+
+**Reminders.** See [Reminders](#reminders).
+- Notifications are marked critical and stay on screen until you dismiss them. They show the event's time and its calendar, and a later reminder for the same event replaces the earlier one.
+- Events without a reminder of their own can get a default one (`default_reminder_minutes`, off unless you set it).
+- Reminders on all-day events now count from local midnight rather than midnight UTC.
+
+**Fixes to reading calendars.**
+- The original replaced every CalDAV calendar's colour (Nextcloud, iCloud, Radicale) with its fallback palette. This fork keeps the server's colours, and the dots in the month grid use them too.
+- WebCal subscriptions added in Nextcloud are now shown.
+- An all-day event with an absolute alarm time, such as the placeholder alarm Apple Calendar adds, made a calendar lose all its events for that month. This affected ICS feeds and local directories as well as CalDAV. It is fixed.
+
+**Wizard, command line and tests.**
+- The wizard gains `[9]` Widget Height and `[10]` Default Reminder, and Exit moves to `[11]`.
+- New `waylandar` subcommands do the work behind the forms: `create-event`, `edit-event` and `nextcloud-account`.
+- Backend tests live in `backend/tests/` and run with `cd backend && uv run pytest`. They need no server.
+
+---
+
 ## Installation
+
+These commands install this fork, from its `nextcloud-agenda` branch. To install the original instead, follow [its README](https://github.com/samjoshuadud/waylandar#installation).
 
 ### NixOS (Recommended)
 
 **Try it without installing:**
 ```bash
-nix run github:samjoshuadud/waylandar#waylandar-widget
+nix run github:J-deMatos/waylandar/nextcloud-agenda#waylandar-widget
 ```
 
 **Declarative (flake.nix):**
 ```nix
 inputs.waylandar = {
-  url = "github:samjoshuadud/waylandar";
+  url = "github:J-deMatos/waylandar/nextcloud-agenda";
   inputs.nixpkgs.follows = "nixpkgs";
 };
 
@@ -50,12 +89,12 @@ outputs = { self, nixpkgs, waylandar, ... }: {
 
 **Imperative:**
 ```bash
-nix profile install github:samjoshuadud/waylandar
+nix profile install github:J-deMatos/waylandar/nextcloud-agenda
 ```
 
 ### Arch Linux
 
-AUR publishing is temporarily blocked due to the ongoing chain attack mitigation. Install locally for now.
+This fork is not on the AUR, so build the package locally. The `PKGBUILD` fetches the fork's `nextcloud-agenda` branch.
 
 Waylandar runs as its own Quickshell config (`quickshell -p …`). It uses the `quickshell` binary already on the system. It does not need a second install. Niri shells such as DankMaterialShell (`dms-shell`) already depend on `extra/quickshell`. Leave that package in place. `quickshell-git` from the AUR conflicts with it and would replace the build your shell is running.
 
@@ -63,7 +102,7 @@ Waylandar runs as its own Quickshell config (`quickshell -p …`). It uses the `
 # Skip this if `pacman -Q quickshell` already succeeds (dms-shell, ii-niri, and similar).
 sudo pacman -S quickshell
 
-git clone https://github.com/samjoshuadud/waylandar.git
+git clone -b nextcloud-agenda https://github.com/J-deMatos/waylandar.git
 cd waylandar
 makepkg -si
 ```
@@ -75,7 +114,7 @@ makepkg -si
 Requirements: `quickshell`, `uv`
 
 ```bash
-git clone https://github.com/samjoshuadud/waylandar.git
+git clone -b nextcloud-agenda https://github.com/J-deMatos/waylandar.git
 cd waylandar
 quickshell -p frontend/widget.qml
 ```

@@ -6,7 +6,7 @@ one thing is worth more than a big one that does five.
 ## Running from source
 
 ```bash
-git clone https://github.com/samjoshuadud/waylandar
+git clone -b nextcloud-agenda https://github.com/J-deMatos/waylandar
 cd waylandar
 python3 backend/sync.py          # CLI / setup wizard
 quickshell -p frontend/widget.qml

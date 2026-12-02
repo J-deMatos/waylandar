@@ -3,7 +3,7 @@ pkgver=1.5.0
 pkgrel=1
 pkgdesc="A standalone Wayland Calendar widget built with Quickshell and Python (Supports Google & Nextcloud)"
 arch=('any')
-url="https://github.com/samjoshuadud/waylandar" 
+url="https://github.com/J-deMatos/waylandar"
 license=('MIT') 
 depends=(
     'quickshell'
@@ -18,7 +18,7 @@ depends=(
 makedepends=('git')
 provides=('waylandar')
 conflicts=('waylandar')
-source=("git+https://github.com/samjoshuadud/waylandar.git") 
+source=("git+https://github.com/J-deMatos/waylandar.git#branch=nextcloud-agenda")
 md5sums=('SKIP')
 
 pkgver() {
